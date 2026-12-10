@@ -2506,6 +2506,7 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
   const[fSinFecha,setFSinFecha]=useState(false);
   const[fFeat,setFFeat]=useState(false);
   const[fStarred,setFStarred]=useState(false);
+  const[soloHoy,setSoloHoy]=useState(false);
   const[fEtiqAgenda,setFEtiqAgenda]=useState("");
   const[batch,setBatch]=useState(null);
   const toggleSel=(id)=>setSel(p=>p.includes(id)?p.filter(x=>x!==id):[...p,id]);
@@ -2517,9 +2518,11 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
   const ql=q.trim().toLowerCase();
   const base=actividades.filter(a=>{
     const efEst=proyEstatus(a); const efFech=proyFecha(a)||a.fecha||"";
+    if(soloHoy){if(!((efEst==="Programada"||efEst==="En Proceso")&&efFech&&efFech<=hoyISO()))return false;}
+    else{
     if(filtros.length&&!filtros.includes(efEst))return false;
     if(desde&&efFech<desde)return false;
-    if(hasta&&efFech>hasta)return false;
+    if(hasta&&efFech>hasta)return false;}
     if(fContacto&&a.contactoId!==fContacto)return false;
     if(fEmpresa){const c=ctById(a.contactoId);if(!c||!cEmpresas(c).some(x=>x.empresaId===fEmpresa))return false;}
     if(fPrioridad.length&&fPrioridad.indexOf(a.prioridad)<0)return false;
@@ -2549,7 +2552,7 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
   const sinFechaCount=(actividades||[]).filter(a=>!(proyFecha(a)||a.fecha||"")).length;
   const featTag=(catalogos.etiqAgenda||[])[0];
   const nFil=(fContacto?1:0)+(fEmpresa?1:0)+(fPrioridad.length?1:0)+(fTipos.length?1:0)+(fEtC?1:0)+(fEtO?1:0)+((desde||hasta)?1:0)+(fRezago?1:0)+(selMode?1:0)+(filtros.length?1:0)+(fSinFecha?1:0)+(fFeat?1:0)+(fStarred?1:0);
-  const limpiar=()=>{setFContacto("");setFEmpresa("");setFPrioridad([]);setFTipos([]);setFEtC("");setFEtO("");setDesde("");setHasta("");setQ("");setFRezago(false);setSelMode(false);setSel([]);setFEnfoque("");setFSinFecha(false);setFiltros([]);setFFeat(false);setFStarred(false);};
+  const limpiar=()=>{setFContacto("");setFEmpresa("");setFPrioridad([]);setFTipos([]);setFEtC("");setFEtO("");setDesde("");setHasta("");setQ("");setFRezago(false);setSelMode(false);setSel([]);setFEnfoque("");setFSinFecha(false);setFiltros([]);setFFeat(false);setFStarred(false);setSoloHoy(false);};
   return <div>
     <div style={S.hdr}><div><div style={S.logo}>Agenda de Trabajo</div></div><div style={{display:"flex",alignItems:"center",gap:6}}>
       {sinFechaCount>0&&<span onClick={()=>{setFSinFecha(v=>!v);setDesde("");setHasta("");}} style={{...S.pill(fSinFecha,"#fbbf24"),padding:"6px 10px",fontSize:11,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>📌 {sinFechaCount} sin fecha</span>}
@@ -2576,7 +2579,8 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
         <span style={{fontSize:9,color:"#64748b",fontWeight:700,flexShrink:0}}>Etapa:</span>
         {["Programada","En Proceso","Cerrada"].map(t=><span key={t} style={{...S.chip(filtros.includes(t),EST_COLOR[t]||GOLD),fontSize:10,padding:"3px 8px"}} onClick={()=>toggleFiltro(t)}>{t}</span>)}
         {filtros.length>0&&<span style={{...S.chip(false,"#64748b"),fontSize:10,padding:"3px 8px",opacity:.8}} onClick={()=>setFiltros([])}>✕</span>}
-        {featTag&&<span style={{marginLeft:"auto",flexShrink:0,cursor:"pointer",fontSize:16,filter:fFeat?"none":"grayscale(1) opacity(0.4)"}} title={featTag.nombre} onClick={()=>setFFeat(v=>!v)}>💰</span>}
+        <span title="Actividades de hoy y atrasadas" style={{...S.chip(soloHoy,GOLD),fontSize:10,padding:"3px 8px",flexShrink:0,marginLeft:"auto",fontWeight:700}} onClick={()=>{setSoloHoy(v=>!v);setFSinFecha(false);setFRezago(false);setDesde("");setHasta("");}}>Hoy</span>
+        {featTag&&<span style={{flexShrink:0,cursor:"pointer",fontSize:16,filter:fFeat?"none":"grayscale(1) opacity(0.4)"}} title={featTag.nombre} onClick={()=>setFFeat(v=>!v)}>💰</span>}
         <span style={{flexShrink:0,cursor:"pointer",fontSize:16,filter:fStarred?"none":"grayscale(1) opacity(0.4)"}} title="Destacadas" onClick={()=>setFStarred(v=>!v)}>⭐</span>
       </div>
       {/* Fila 3: búsqueda + filtros */}

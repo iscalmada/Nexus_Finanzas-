@@ -817,7 +817,7 @@ function App(){
   const[fEnfoque,setFEnfoque]=useState("");
   const[fEtiqueta,setFEtiqueta]=useState([]);
   const[fFeat,setFFeat]=useState(false);
-  const[fStarred,setFStarred]=useState(false);
+  const[fStarred,setFStarred]=useState(false);const[soloHoy,setSoloHoy]=useState(false);
   const featTag=(catEtiquetas||[])[0];
   const[fPrioridad,setFPrioridad]=useState([]);
   const[fContacto,setFContacto]=useState("");
@@ -862,7 +862,8 @@ function App(){
     const efEst=proyEstatus(a);const efFech=proyFecha(a)||a.fecha||"";
     const pend=efEst==="Programada"||efEst==="En Proceso";
     const rez=pend&&efFech&&efFech<hoy;
-    if(filtros.length&&!filtros.includes(efEst))return false;
+    if(soloHoy){if(!(pend&&efFech&&efFech<=hoy))return false;}
+    else if(filtros.length&&!filtros.includes(efEst))return false;
     if(fEnfoque&&a.enfoque!==fEnfoque)return false;
     if(fEtiqueta.length&&!fEtiqueta.some(et=>(a.etiquetas||[]).includes(et)))return false;
     if(fFeat&&featTag&&!(a.etiquetas||[]).includes(featTag))return false;
@@ -872,7 +873,7 @@ function App(){
     if(fEmpresa&&a.empresaId!==fEmpresa)return false;
     if(fTipoAccion&&a.tipoAccion!==fTipoAccion)return false;
     if(fSinFecha){if(efFech)return false;}
-    else{if(fDesde&&efFech<fDesde)return false;if(fHasta&&efFech>fHasta)return false;}
+    else if(!soloHoy){if(fDesde&&efFech<fDesde)return false;if(fHasta&&efFech>fHasta)return false;}
     if(fRezago&&!rez)return false;
     if(ql){const hay=normTxt([a.asunto,a.tipoAccion,a.intencion,a.accionEnProceso,a.conclusion,ctLabel(a)].filter(Boolean).join(" "));if(!hay.includes(ql))return false;}
     return true;
@@ -917,7 +918,7 @@ function App(){
   });
   const esEstDef=filtros.length===2&&filtros.includes("Programada")&&filtros.includes("En Proceso");
   const nFil=(filtros.length&&!esEstDef?1:0)+(fEnfoque?1:0)+(fEtiqueta.length?1:0)+(fPrioridad.length?1:0)+(fContacto?1:0)+(fEmpresa?1:0)+(fTipoAccion?1:0)+((fDesde||fHasta)?1:0)+(fRezago?1:0)+(fSinFecha?1:0)+(fFeat?1:0)+(fStarred?1:0);
-  const limpiar=()=>{setFiltros(["Programada","En Proceso"]);setFEnfoque("");setFEtiqueta([]);setFFeat(false);setFStarred(false);setFPrioridad([]);setFContacto("");setFEmpresa("");setFTipoAccion("");setFDesde("");setFHasta("");setFRezago(false);setFSinFecha(false);setQ("");setModoFecha("todas");};
+  const limpiar=()=>{setFiltros(["Programada","En Proceso"]);setFEnfoque("");setFEtiqueta([]);setFFeat(false);setFStarred(false);setFPrioridad([]);setFContacto("");setFEmpresa("");setFTipoAccion("");setFDesde("");setFHasta("");setFRezago(false);setFSinFecha(false);setSoloHoy(false);setQ("");setModoFecha("todas");};
   const sinFechaCount=actividades.filter(a=>!(proyFecha(a)||a.fecha||"")).length;
   // Catálogo unificado de tipos de acción
   const todosTipos=fEnfoque==="Contactar"?catContactar:fEnfoque==="Tareas"?catTareas:fEnfoque==="Acciones"?catAcciones:[...new Set([...catContactar,...catTareas,...catAcciones])];
@@ -1011,7 +1012,8 @@ function App(){
           <span style={{fontSize:9,color:"#64748b",fontWeight:700,flexShrink:0}}>Etapa:</span>
           {["Programada","En Proceso","Cerrada"].map(t=><span key={t} style={{...S.chip(filtros.includes(t),EST_COLOR[t]),fontSize:9,padding:"3px 6px",flexShrink:0,cursor:"pointer"}} onClick={()=>toggleFiltro(t)}>{t}</span>)}
           {(filtros.length>0||fEnfoque)&&<span style={{...S.chip(false,"#64748b"),fontSize:9,padding:"3px 7px",flexShrink:0,cursor:"pointer"}} onClick={()=>{setFiltros([]);setFEnfoque("");}}>✕</span>}
-          {featTag&&<span style={{marginLeft:"auto",flexShrink:0,cursor:"pointer",fontSize:16,filter:fFeat?"none":"grayscale(1) opacity(0.4)"}} title="Pronta recuperación" onClick={()=>setFFeat(v=>!v)}>💰</span>}
+          <span title="Actividades de hoy y atrasadas" style={{...S.chip(soloHoy,"#C9A84C"),fontSize:9,padding:"3px 7px",flexShrink:0,cursor:"pointer",marginLeft:"auto",fontWeight:700}} onClick={()=>{setSoloHoy(v=>!v);setFSinFecha(false);setFRezago(false);setFDesde("");setFHasta("");}}>Hoy</span>
+          {featTag&&<span style={{flexShrink:0,cursor:"pointer",fontSize:16,filter:fFeat?"none":"grayscale(1) opacity(0.4)"}} title="Pronta recuperación" onClick={()=>setFFeat(v=>!v)}>💰</span>}
           <span style={{flexShrink:0,cursor:"pointer",fontSize:16,filter:fStarred?"none":"grayscale(1) opacity(0.4)"}} title="Destacadas" onClick={()=>setFStarred(v=>!v)}>⭐</span>
         </div>
         {/* Fila 4: Búsqueda + ⚙ + ✕ */}
