@@ -2,13 +2,10 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, maximum-scale=5"/>
-<script>/* Tablet: escala de interfaz (pantalla >=600px) y zoom con pellizco. Ajustable con localStorage.nexus_tab_scale (def. 1.5) */
-(function(){try{var m=document.querySelector('meta[name=viewport]');if(!m)return;var sc=parseFloat(localStorage.getItem('nexus_tab_scale'))||1.5;if(sc<1)sc=1;
-function ap(){var w=screen.width,h=screen.height,c='width=device-width,initial-scale=1,minimum-scale=0.5,maximum-scale=5,user-scalable=yes';
-if(Math.min(w,h)>=600)c='width='+Math.round(w/sc)+',minimum-scale=0.5,maximum-scale=5,user-scalable=yes';
-if(m.getAttribute('content')!==c)m.setAttribute('content',c);}
-ap();addEventListener('orientationchange',function(){setTimeout(ap,300);});addEventListener('resize',ap);}catch(e){}})();
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5, user-scalable=yes"/>
+<script>/* Tablet: agranda la interfaz (zoom CSS) en pantallas táctiles >=600px; dentro del index los iframes heredan el zoom. Ajustable con localStorage.nexus_tab_scale (def. 1.5; 1 = sin escala) */
+(function(){try{var s=parseFloat(localStorage.getItem('nexus_tab_scale'));if(!(s>=1))s=1.5;
+if(window.top===window&&Math.min(screen.width,screen.height)>=600&&matchMedia('(pointer:coarse)').matches&&s>1)document.documentElement.style.zoom=s;}catch(e){}})();
 </script>
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="theme-color" content="#080810"/>
