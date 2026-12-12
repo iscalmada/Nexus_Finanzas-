@@ -1,7 +1,14 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, maximum-scale=5"/>
+<script>/* Tablet: escala de interfaz (pantalla >=600px) y zoom con pellizco. Ajustable con localStorage.nexus_tab_scale (def. 1.5) */
+(function(){try{var m=document.querySelector('meta[name=viewport]');if(!m)return;var sc=parseFloat(localStorage.getItem('nexus_tab_scale'))||1.5;if(sc<1)sc=1;
+function ap(){var w=screen.width,h=screen.height,c='width=device-width,initial-scale=1,minimum-scale=0.5,maximum-scale=5,user-scalable=yes';
+if(Math.min(w,h)>=600)c='width='+Math.round(w/sc)+',minimum-scale=0.5,maximum-scale=5,user-scalable=yes';
+if(m.getAttribute('content')!==c)m.setAttribute('content',c);}
+ap();addEventListener('orientationchange',function(){setTimeout(ap,300);});addEventListener('resize',ap);}catch(e){}})();
+</script>
 <title>Agenda Personal</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
@@ -69,7 +76,7 @@ const S={
   chip:(on,c)=>({border:`1px solid ${on?c||GOLD:(c||GOLD)+"44"}`,borderRadius:8,padding:"4px 10px",cursor:"pointer",fontWeight:on?700:400,background:on?(c||GOLD)+"18":"transparent",color:on?c||GOLD:"#475569",fontSize:11,display:"inline-block"}),
   tag:(c)=>({fontSize:9,fontWeight:700,color:c,background:c+"26",border:`1px solid ${c}55`,borderRadius:6,padding:"2px 7px",display:"inline-block",whiteSpace:"nowrap",maxWidth:170,overflow:"hidden",textOverflow:"ellipsis",verticalAlign:"middle"}),
   modal:{position:"fixed",inset:0,background:"rgba(0,0,0,.88)",zIndex:200,display:"flex",alignItems:"flex-end",justifyContent:"center"},
-  mBox:{background:"#0d0d1a",borderRadius:"16px 16px 0 0",padding:20,width:"100%",maxWidth:480,maxHeight:"93vh",overflowY:"auto",border:"1px solid #C9A84C33",borderBottom:"none"},
+  mBox:{background:"#0d0d1a",borderRadius:"16px 16px 0 0",padding:20,width:"100%",maxWidth:640,maxHeight:"93vh",overflowY:"auto",border:"1px solid #C9A84C33",borderBottom:"none"},
   mTit:{fontSize:13,fontWeight:800,color:GOLD,marginBottom:16,letterSpacing:1},
   saveB:{width:"100%",padding:12,borderRadius:11,border:"none",cursor:"pointer",background:"linear-gradient(135deg,#C9A84C,#8a6520)",color:"#080810",fontSize:12,fontWeight:800,marginTop:6},
   cancB:{width:"100%",padding:10,borderRadius:11,border:"1px solid #1e293b",cursor:"pointer",background:"transparent",color:"#475569",fontSize:11,marginTop:6},
@@ -465,7 +472,7 @@ function ActividadDetalle({a,cfcContactos,cfcEmpresas,cfcOportunidades,catEtique
     <div style={{fontSize:11,color:c,lineHeight:1.5,background:"#0a0a14",borderRadius:8,padding:"8px 10px",whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{pre}{t}</div>
   </div>:null;
   return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.75)",zIndex:900,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={onClose}>
-    <div style={{background:"#0e0e1a",borderRadius:"16px 16px 0 0",width:"100%",maxWidth:480,maxHeight:"88vh",display:"flex",flexDirection:"column"}} onClick={e=>e.stopPropagation()}>
+    <div style={{background:"#0e0e1a",borderRadius:"16px 16px 0 0",width:"100%",maxWidth:640,maxHeight:"88vh",display:"flex",flexDirection:"column"}} onClick={e=>e.stopPropagation()}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"16px 16px 10px"}}>
         <div style={{fontSize:13,fontWeight:800,color:GOLD}}>DETALLE ACTIVIDAD</div>
         <button style={{background:"none",border:"none",color:"#94a3b8",fontSize:20,cursor:"pointer",padding:"0 4px",lineHeight:1}} onClick={onClose}>✕</button>
@@ -1135,7 +1142,7 @@ function App(){
     {modal&&<ActividadModal init={modal.id?modal:null} cfcContactos={cfcContactos} cfcEmpresas={cfcEmpresas} cfcOportunidades={cfcOportunidades} onCreateContacto={addCfcContacto} catContactar={catContactar} catTareas={catTareas} catAcciones={catAcciones} catEtiquetas={catEtiquetas} actividades={actividades} onSave={saveAct} onSaveExtra={saveAct} onDelete={delAct} onClose={()=>setModal(null)}/>}
     {/* Edición múltiple */}
     {batch&&<div onClick={()=>setBatch(null)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.6)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:200}}>
-      <div onClick={e=>e.stopPropagation()} style={{background:"#0c0c16",border:"1px solid #1e293b",borderRadius:"16px 16px 0 0",padding:18,width:"100%",maxWidth:480,maxHeight:"80vh",overflowY:"auto"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:"#0c0c16",border:"1px solid #1e293b",borderRadius:"16px 16px 0 0",padding:18,width:"100%",maxWidth:640,maxHeight:"80vh",overflowY:"auto"}}>
         <div style={{fontSize:14,fontWeight:800,color:GOLD,marginBottom:4}}>Editar {sel.length} actividad{sel.length===1?"":"es"}</div>
         <div style={{fontSize:10,color:"#64748b",marginBottom:12}}>Solo se cambian los campos que llenes.</div>
         <Field label="Fecha"><input type="date" style={S.inp} value={batch.fecha} onChange={e=>setBatch({...batch,fecha:e.target.value})}/></Field>
