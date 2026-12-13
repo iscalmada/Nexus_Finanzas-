@@ -48,15 +48,14 @@ if(window.top===window&&Math.min(screen.width,screen.height)>=600&&matchMedia('(
   <div class="dots"><span></span><span></span><span></span></div>
 </div>
 <script>
-/* ===== Nexus Flow · Motor de sincronización con Google Drive (carpeta privada de la app) =====
+/* ===== Nexus Flow · Motor de sincronización (almacén remoto: Apps Script en tu Google Drive) =====
    Une CFP + CFC + Agenda Personal. Fusiona por clave de datos con tres vías (base común),
-   y ante un conflicto en la misma clave gana lo más reciente; la versión perdedora se respalda en Drive. */
+   y ante un conflicto en la misma clave gana lo más reciente; la versión perdedora se respalda. */
 function createNexusSync(env){
   var FILE='nexus-flow-sync.json',META='nexus_sync_meta',DEV='nexus_sync_dev';
-  var D='https://www.googleapis.com/drive/v3/files',U='https://www.googleapis.com/upload/drive/v3/files';
   var EXCL={nexus_pinApp:1,nexus_pinActivo:1,nexus_pinTimeout:1,nexus_huellaCred:1,nexus_autobackup:1,nexus_crm_autobackup:1,
     nexus_lastFileBackup:1,nexus_crm_lastFileBackup:1,nexus_flow_lastBackup:1,nexus_flow_ultima:1,nexus_tab_scale:1};
-  var st=env.storage,subs=[],busy=false,tickN=0,lastSig=null,lastAuthFail=0,timer=null;
+  var st=env.storage,B=env.backend,subs=[],busy=false,tickN=0,lastSig=null,lastAuthFail=0,timer=null;
   var state={on:false,status:'off',msg:'',last:null,pending:false};
   function isData(k){
     if(!k||k.indexOf('nexus_sync_')===0||EXCL[k])return false;
@@ -67,13 +66,13 @@ function createNexusSync(env){
     return (4294967296*(2097151&h2)+(h1>>>0)).toString(36)+'.'+s.length.toString(36);}
   function collect(){var o={},i,k;for(i=0;i<st.length;i++){k=st.key(i);if(isData(k))o[k]=st.getItem(k);}return o;}
   function hashes(o){var r={};Object.keys(o).forEach(function(k){r[k]=hs(o[k]);});return r;}
-  function diffKeys(a,b){var out=[];var ks={};Object.keys(a).concat(Object.keys(b)).forEach(function(k){ks[k]=1;});Object.keys(ks).forEach(function(k){if(a[k]!==b[k])out.push(k);});return out;}
+  function diffKeys(a,b){var out=[],ks={};Object.keys(a).concat(Object.keys(b)).forEach(function(k){ks[k]=1;});Object.keys(ks).forEach(function(k){if(a[k]!==b[k])out.push(k);});return out;}
   function loadMeta(){try{return JSON.parse(st.getItem(META)||'{}')||{};}catch(e){return {};}}
   var meta=loadMeta();
   function saveMeta(){try{st.setItem(META,JSON.stringify(meta));}catch(e){}}
+  if(meta.on&&!(env.configured&&env.configured())){meta.on=false;meta.base=null;saveMeta();}
   function dev(){var d=st.getItem(DEV);if(!d){d='d'+Math.random().toString(36).slice(2,8);try{st.setItem(DEV,d);}catch(e){}}return d;}
   function iso(){return new Date(env.now()).toISOString();}
-  function today(){var d=new Date(env.now());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
   function payload(keys){return JSON.stringify({v:1,app:'Nexus Flow',updatedAt:iso(),device:dev(),keys:keys});}
   function emit(){state.on=!!meta.on;state.last=meta.lastSync||null;subs.slice().forEach(function(f){try{f(state);}catch(e){}});}
   function setS(status,msg){state.status=status;state.msg=msg||'';emit();}
@@ -81,61 +80,33 @@ function createNexusSync(env){
     return {contactos:n('nexus_crm_contactos'),actCFC:n('nexus_crm_actividades'),actAgenda:n('nap_actividades'),movs:n('nexus_movs')};}
   function sumTxt(s){return s.contactos+' contactos, '+s.actCFC+' actividades CFC, '+s.actAgenda+' en la Agenda, '+s.movs+' movimientos CFP';}
 
-  /* ---- Drive ---- */
-  function authErr(m){var e=new Error(m||'Se requiere conectar con Google');e.code='auth';return e;}
-  async function jfetch(url,opt){
-    opt=opt||{};var t=await env.getToken(false);
-    opt.headers=Object.assign({Authorization:'Bearer '+t},opt.headers||{});
-    var r=await env.fetch(url,opt);
-    if(r.status===401){env.invalidate&&env.invalidate();t=await env.getToken(false);opt.headers.Authorization='Bearer '+t;r=await env.fetch(url,opt);}
-    if(!r.ok){var tx='';try{tx=await r.text();}catch(e){}var e=new Error('Drive '+r.status+' '+tx.slice(0,160));e.status=r.status;if(r.status===401||r.status===403)e.code='auth';throw e;}
-    return r;}
-  async function findMain(){
-    var q=encodeURIComponent("name='"+FILE+"' and trashed=false");
-    var r=await jfetch(D+'?spaces=appDataFolder&q='+q+'&fields='+encodeURIComponent('files(id,modifiedTime,md5Checksum,size)')+'&pageSize=10');
-    var j=await r.json();return (j.files&&j.files[0])||null;}
-  async function download(id){var r=await jfetch(D+'/'+id+'?alt=media');return JSON.parse(await r.text());}
-  async function createFile(name,content){
-    var b='nxb'+Math.random().toString(36).slice(2);
-    var meta1=JSON.stringify({name:name,parents:['appDataFolder'],mimeType:'application/json'});
-    var body='--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta1+'\r\n--'+b+'\r\nContent-Type: application/json\r\n\r\n'+content+'\r\n--'+b+'--';
-    var r=await jfetch(U+'?uploadType=multipart&fields=id,modifiedTime,md5Checksum',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:body});
-    return r.json();}
-  async function updateFile(id,content){
-    var r=await jfetch(U+'/'+id+'?uploadType=media&fields=id,modifiedTime,md5Checksum',{method:'PATCH',headers:{'Content-Type':'application/json'},body:content});
-    return r.json();}
-  async function copyFile(id,name){
-    var r=await jfetch(D+'/'+id+'/copy?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,parents:['appDataFolder']})});
-    return r.json();}
-  async function listBackups(){
-    var q=encodeURIComponent("name contains 'backup-' and trashed=false");
-    var r=await jfetch(D+'?spaces=appDataFolder&q='+q+'&orderBy=modifiedTime%20desc&pageSize=60&fields='+encodeURIComponent('files(id,name,modifiedTime,size)'));
-    var j=await r.json();return j.files||[];}
-  async function prune(){try{var l=await listBackups();for(var i=12;i<l.length;i++){await jfetch(D+'/'+l[i].id,{method:'DELETE'});}}catch(e){}}
+  /* ---- almacén remoto ---- */
+  async function findMain(){var r=await B.stat();return r&&r.exists?{id:'main',md5Checksum:String(r.rev),modifiedTime:r.at}:null;}
+  async function download(){var r=await B.get();if(!r||!r.exists)throw new Error('El archivo de sincronización no existe');return JSON.parse(r.content);}
+  async function putMain(content,expect){var r=await B.put(content,expect);return {id:'main',md5Checksum:String(r.rev)};}
   function stamp(){return iso().replace(/[:.]/g,'-');}
-  async function backupLocal(local,why){try{await createFile('backup-'+why+'-'+stamp()+'.json',payload(local));}catch(e){}}
+  async function backupLocal(local,why){try{await B.backup('backup-'+why+'-'+stamp()+'.json',payload(local));}catch(e){}}
+  async function listBackups(){return B.list();}
 
   function applyExact(keys){ /* deja los datos locales exactamente como 'keys' */
     var cur=collect();Object.keys(cur).forEach(function(k){if(keys[k]===undefined)st.removeItem(k);});
     Object.keys(keys).forEach(function(k){if(isData(k)&&cur[k]!==keys[k])st.setItem(k,keys[k]);});}
 
-  async function dailyBackup(id){if(meta.day!==today()){try{await copyFile(id,'backup-daily-'+today()+'.json');meta.day=today();}catch(e){}}}
   async function pushLocal(rm,local,lh){
-    await dailyBackup(rm.id);
-    var res=await updateFile(rm.id,payload(local));
-    meta.fileId=res.id;meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();prune();}
+    var res=await putMain(payload(local),rm.md5Checksum);
+    meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();}
 
   async function firstSync(local,lh,rm){
-    if(!rm){var res=await createFile(FILE,payload(local));meta.fileId=res.id;meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
-    var R=await download(rm.id),rk=R.keys||{},rh=hashes(rk);
-    if(!diffKeys(lh,rh).length){meta.fileId=rm.id;meta.remoteMd5=rm.md5Checksum;meta.base=lh;meta.lastSync=iso();saveMeta();return;}
+    if(!rm){var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
+    var R=await download(),rk=R.keys||{},rh=hashes(rk);
+    if(!diffKeys(lh,rh).length){meta.remoteMd5=rm.md5Checksum;meta.base=lh;meta.lastSync=iso();saveMeta();return;}
     var choice=await env.askFirst({remoteAt:R.updatedAt,remoteDevice:R.device,remote:sumTxt(sumKeys(rk)),local:sumTxt(sumKeys(local))});
     if(choice==='drive'){
       await backupLocal(local,'antes-de-usar-drive');
-      applyExact(rk);meta.fileId=rm.id;meta.remoteMd5=rm.md5Checksum;meta.base=rh;meta.localChange=null;meta.lastSync=iso();saveMeta();env.reload();
+      applyExact(rk);meta.remoteMd5=rm.md5Checksum;meta.base=rh;meta.localChange=null;meta.lastSync=iso();saveMeta();env.reload();
     }else if(choice==='device'){
-      await copyFile(rm.id,'backup-antes-de-reemplazar-'+stamp()+'.json');
-      var res2=await updateFile(rm.id,payload(local));meta.fileId=rm.id;meta.remoteMd5=res2.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();
+      await B.backupMain('backup-antes-de-reemplazar-'+stamp()+'.json');
+      var res2=await putMain(payload(local),rm.md5Checksum);meta.remoteMd5=res2.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();
     }else{meta.on=false;meta.base=null;saveMeta();setS('off','Sincronización cancelada');}
   }
 
@@ -153,31 +124,31 @@ function createNexusSync(env){
     });
     var mh=hashes(merged),needPush=diffKeys(mh,rh).length>0;
     if(takeRemote)await backupLocal(local,conflicts?'conflicto':'antes-de-fusion');
+    if(needPush){var res=await putMain(payload(merged),rm.md5Checksum);meta.remoteMd5=res.md5Checksum;}
+    else meta.remoteMd5=rm.md5Checksum;
     applyExact(merged);
-    if(needPush){await dailyBackup(rm.id);var res=await updateFile(rm.id,payload(merged));meta.remoteMd5=res.md5Checksum;}
-    else{meta.remoteMd5=rm.md5Checksum;}
-    meta.fileId=rm.id;meta.base=mh;meta.localChange=null;meta.lastSync=iso();saveMeta();
-    if(conflicts)meta.lastConflict={at:iso(),n:conflicts};saveMeta();
+    meta.base=mh;meta.localChange=null;meta.lastSync=iso();if(conflicts)meta.lastConflict={at:iso(),n:conflicts};saveMeta();
     if(takeRemote)env.reload();
-    prune();
   }
 
   async function run(){
     var local=collect(),lh=hashes(local),rm=await findMain();
     if(!meta.base)return firstSync(local,lh,rm);
-    if(!rm){var res=await createFile(FILE,payload(local));meta.fileId=res.id;meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
+    if(!rm){var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
     var remoteChanged=rm.md5Checksum!==meta.remoteMd5,changed=diffKeys(lh,meta.base).length>0;
     if(!remoteChanged&&!changed){meta.lastSync=iso();saveMeta();return;}
     if(!remoteChanged)return pushLocal(rm,local,lh);
-    var R=await download(rm.id);return mergeRemote(R,rm,local,lh);
+    var R=await download();return mergeRemote(R,rm,local,lh);
   }
 
   async function sync(){
     if(busy||!meta.on)return;busy=true;setS('syncing','Sincronizando…');
-    try{await run();state.pending=false;setS('ok','');}
-    catch(e){
-      if(e&&e.code==='auth'){lastAuthFail=env.now();setS('needauth','Toca para reconectar con Google');}
-      else if(e&&(e.code==='net'||(typeof navigator!=='undefined'&&navigator.onLine===false)||/Failed to fetch|NetworkError|Load failed/i.test(String(e&&e.message))))setS('offline','Sin conexión; se sincroniza al volver');
+    try{
+      try{await run();}catch(e){if(e&&e.code==='conflict')await run();else throw e;}
+      state.pending=false;setS('ok','');
+    }catch(e){
+      if(e&&e.code==='auth'){lastAuthFail=env.now();setS('needauth',e.message||'La clave ya no es válida; vuelve a pegar el código de conexión');}
+      else if(e&&(e.code==='net'||(typeof navigator!=='undefined'&&navigator.onLine===false)||/Failed to fetch|NetworkError|Load failed|network/i.test(String(e&&e.message))))setS('offline','Sin conexión; se sincroniza al volver');
       else setS('error',String(e&&e.message||e).slice(0,140));
     }finally{busy=false;}
   }
@@ -198,20 +169,21 @@ function createNexusSync(env){
     if(typeof window!=='undefined'){window.addEventListener('online',function(){sync();});window.addEventListener('focus',function(){sync();});window.addEventListener('pageshow',function(){sync();});}
     if(meta.on)env.setTimeout(sync,1500);
   }
-  async function connect(){ /* requiere un toque del usuario (ventana de Google) */
-    try{setS('syncing','Conectando con Google…');await env.getToken(true);}
-    catch(e){setS('needauth',(e&&e.message)||'No se pudo conectar con Google');return false;}
-    meta.on=true;meta.base=null;meta.remoteMd5=null;meta.localChange=null;saveMeta();emit();await sync();return true;}
-  async function reconnect(){try{setS('syncing','Reconectando…');await env.getToken(true);lastAuthFail=0;}catch(e){setS('needauth',(e&&e.message)||'No se pudo reconectar');return;}await sync();}
-  function disconnect(){meta.on=false;meta.base=null;meta.remoteMd5=null;saveMeta();env.invalidate&&env.invalidate();setS('off','');}
+  async function connect(){ /* pide el código de conexión (env.connect) y arranca */
+    try{setS('syncing','Conectando…');await env.connect();}
+    catch(e){if(e&&e.code==='cancel'){setS(meta.on?'ok':'off','');return false;}setS(meta.on?'needauth':'off',(e&&e.message)||'No se pudo conectar');if(!meta.on)alertErr(e);return false;}
+    meta.on=true;meta.base=null;meta.remoteMd5=null;meta.localChange=null;saveMeta();emit();lastAuthFail=0;await sync();return true;}
+  function alertErr(e){try{if(env.notify)env.notify((e&&e.message)||'No se pudo conectar');}catch(x){}}
+  async function reconnect(){try{setS('syncing','Reconectando…');await env.connect();lastAuthFail=0;}catch(e){if(!(e&&e.code==='cancel'))setS('needauth',(e&&e.message)||'No se pudo reconectar');else setS('needauth','Toca para reconectar');return;}await sync();}
+  function disconnect(){meta.on=false;meta.base=null;meta.remoteMd5=null;saveMeta();env.forget&&env.forget();setS('off','');}
   async function restoreBackup(id){
     if(!meta.on)throw new Error('Conecta primero la sincronización');
     busy=true;setS('syncing','Restaurando copia…');
     try{
-      var R=await download(id),rk=R.keys||{};
+      var r=await B.getFile(id),R=JSON.parse(r.content),rk=R.keys||{};
       await backupLocal(collect(),'antes-de-restaurar');
       applyExact(rk);var local=collect(),lh=hashes(local),rm=await findMain();
-      if(rm)await pushLocal(rm,local,lh);else{var res=await createFile(FILE,payload(local));meta.fileId=res.id;meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.lastSync=iso();saveMeta();}
+      if(rm)await pushLocal(rm,local,lh);else{var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.lastSync=iso();saveMeta();}
       setS('ok','');env.reload();
     }catch(e){setS('error',String(e&&e.message||e).slice(0,140));}finally{busy=false;}}
   emit();
@@ -221,35 +193,46 @@ function createNexusSync(env){
 }
 
 (function(){
-  var CLIENT_ID='1017872360186-2sq7pn7nt7vrlqj38j4fs5l95fof0nol.apps.googleusercontent.com',SCOPE='https://www.googleapis.com/auth/drive.appdata';
-  var tok=null,exp=0;
-  try{var c0=JSON.parse(localStorage.getItem('nexus_sync_tok')||'null');if(c0&&c0.exp>Date.now()+60000){tok=c0.t;exp=c0.exp;}}catch(e){}
+  var CFG='nexus_sync_cfg';
+  function cfg(){try{return JSON.parse(localStorage.getItem(CFG)||'null');}catch(e){return null;}}
   function err(m,code){var e=new Error(m);e.code=code;return e;}
-  function loadGsi(){return new Promise(function(res,rej){
-    if(window.google&&google.accounts&&google.accounts.oauth2)return res();
-    var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;
-    s.onload=function(){res();};s.onerror=function(){rej(err('No se pudo cargar el servicio de Google (¿sin internet?)','net'));};document.head.appendChild(s);});}
-  function getToken(interactive){
-    if(tok&&Date.now()<exp-60000)return Promise.resolve(tok);
-    return loadGsi().then(function(){return new Promise(function(res,rej){
-      var done=false,to=setTimeout(function(){if(!done){done=true;rej(err('Google necesita que lo confirmes con un toque','auth'));}},interactive?120000:10000);
-      var cl=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,
-        callback:function(r){if(done)return;done=true;clearTimeout(to);
-          if(r&&r.access_token){tok=r.access_token;exp=Date.now()+(r.expires_in||3600)*1000;try{localStorage.setItem('nexus_sync_tok',JSON.stringify({t:tok,exp:exp}));}catch(e){}res(tok);}
-          else rej(err((r&&(r.error_description||r.error))||'No se concedió el acceso','auth'));},
-        error_callback:function(e){if(done)return;done=true;clearTimeout(to);rej(err((e&&e.type)||'No se pudo abrir la ventana de Google','auth'));}});
-      try{cl.requestAccessToken({prompt:interactive?'':'none'});}catch(e){if(!done){done=true;clearTimeout(to);rej(err('No se pudo iniciar el acceso con Google','auth'));}}
-    });});}
+  function call(body){
+    var c=cfg();if(!c||!c.u||!c.k)return Promise.reject(err('Falta el código de conexión','auth'));
+    var o=Object.assign({k:c.k},body);
+    return fetch(c.u,{method:'POST',body:JSON.stringify(o),redirect:'follow'}).then(function(r){return r.text();},function(){throw err('Sin conexión','net');}).then(function(t){
+      var j;try{j=JSON.parse(t);}catch(e){throw err('El script no respondió como se esperaba. Revisa que esté desplegado con acceso "Cualquier persona" y que usaste la dirección que termina en /exec.','config');}
+      if(!j.ok){if(j.error==='auth')throw err('La clave no coincide; vuelve a pegar el código de conexión','auth');if(j.error==='conflict')throw err('conflicto','conflict');throw err('Script: '+j.error,'script');}
+      return j;});}
+  var backend={stat:function(){return call({a:'stat'});},get:function(){return call({a:'get'});},
+    put:function(content,expect){return call({a:'put',content:content,expect:expect});},
+    backup:function(name,content){return call({a:'backup',name:name,content:content});},
+    backupMain:function(name){return call({a:'backupMain',name:name});},
+    list:function(){return call({a:'list'}).then(function(j){return j.files||[];});},
+    getFile:function(id){return call({a:'getFile',id:id});}};
+  function parse(code){
+    code=String(code||'').trim();if(!code)return null;
+    if(/^https?:\/\//i.test(code)){var k=window.prompt('Pega ahora la CLAVE del script (la línea "CLAVE:" del registro).');if(!k)return null;return {u:code.replace(/\/dev$/,'/exec'),k:k.trim()};}
+    try{var b=code.replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';var j=JSON.parse(decodeURIComponent(escape(atob(b))));
+      if(j&&j.k){if(!j.u){var u=window.prompt('El código no trae la dirección del script. Pega la dirección que termina en /exec.');if(!u)return null;j.u=u.trim();}return {u:String(j.u).replace(/\/dev$/,'/exec'),k:j.k};}}catch(e){}
+    return false;}
+  function connectEnv(){return new Promise(function(res,rej){
+    var code=window.prompt('Pega aquí el código de conexión de tu script Nexus Flow Sync.');
+    if(code===null||String(code).trim()===''){rej(err('Cancelado','cancel'));return;}
+    var c=parse(code);if(c===null){rej(err('Cancelado','cancel'));return;}
+    if(c===false){rej(err('Ese código no es válido. Cópialo completo desde el registro del script.','config'));return;}
+    var prev=localStorage.getItem(CFG);localStorage.setItem(CFG,JSON.stringify(c));
+    backend.stat().then(function(){res(true);},function(e){try{if(prev)localStorage.setItem(CFG,prev);else localStorage.removeItem(CFG);}catch(x){}rej(e);});});}
   function askFirst(i){return new Promise(function(res){
     var f=function(t){try{return new Date(t).toLocaleString();}catch(e){return String(t);}};
-    var m1=window.confirm('Ya hay datos de Nexus Flow en tu Google Drive (guardados '+f(i.remoteAt)+').\n\n• En Drive: '+i.remote+'\n• En este dispositivo: '+i.local+'\n\nACEPTAR = usar los datos de DRIVE. Este dispositivo se reemplaza (antes se guarda una copia en Drive).\nCANCELAR = ver otras opciones.');
+    var m1=window.confirm('Ya hay datos de Nexus Flow en tu Google Drive (guardados '+f(i.remoteAt)+').\n\n• En Drive: '+i.remote+'\n• En este dispositivo: '+i.local+'\n\nACEPTAR = usar los datos de DRIVE. Este dispositivo se reemplaza (antes se guarda una copia).\nCANCELAR = ver otras opciones.');
     if(m1){res('drive');return;}
     var m2=window.confirm('¿Subir los datos de ESTE dispositivo a Drive?\n\nReemplaza lo que hay en Drive (antes se guarda una copia).\n\nACEPTAR = subir los de este dispositivo.\nCANCELAR = no sincronizar por ahora.');
     res(m2?'device':'cancel');});}
-  window.NexusSync=createNexusSync({storage:window.localStorage,fetch:window.fetch.bind(window),now:function(){return Date.now();},getToken:getToken,
-    invalidate:function(){tok=null;exp=0;try{localStorage.removeItem('nexus_sync_tok');}catch(e){}},askFirst:askFirst,
-    reload:function(){window.__nexusReload=true;setTimeout(function(){location.reload();},300);},setInterval:window.setInterval.bind(window),setTimeout:window.setTimeout.bind(window),
-    visible:function(){return document.visibilityState!=='hidden';}});
+  window.NexusSync=createNexusSync({storage:window.localStorage,backend:backend,now:function(){return Date.now();},
+    configured:function(){var c=cfg();return !!(c&&c.u&&c.k);},connect:connectEnv,forget:function(){try{localStorage.removeItem(CFG);}catch(e){}},
+    notify:function(m){try{window.alert(m);}catch(e){}},askFirst:askFirst,
+    reload:function(){window.__nexusReload=true;setTimeout(function(){location.reload();},300);},
+    setInterval:window.setInterval.bind(window),setTimeout:window.setTimeout.bind(window),visible:function(){return document.visibilityState!=='hidden';}});
   window.NexusSync.start();
 })();
 </script>
@@ -562,7 +545,7 @@ function recolectarKeys(){const out={};for(let i=0;i<localStorage.length;i++){co
 function contarPorApp(keys){let cfp=0,cfc=0,ag=0;Object.keys(keys||{}).forEach(k=>{if(k.indexOf("nexus_crm_")===0)cfc++;else if(k.indexOf("nap_")===0)ag++;else cfp++;});return {cfp:cfp,cfc:cfc,ag:ag};}
 function useSyncState(){const[s,set]=React.useState(()=>Object.assign({},window.NexusSync.state));React.useEffect(()=>window.NexusSync.subscribe(x=>set(Object.assign({},x))),[]);return s;}
 function syAgo(iso){if(!iso)return"";const m=Math.round((Date.now()-new Date(iso).getTime())/60000);return m<1?"hace un momento":m<60?"hace "+m+" min":m<1440?"hace "+Math.round(m/60)+" h":"hace "+Math.round(m/1440)+" d";}
-function syTxt(s){if(!s.on)return"Desactivada";if(s.status==="syncing")return"Sincronizando…";if(s.status==="needauth")return"⚠ Toca para reconectar con Google";if(s.status==="offline")return"Sin conexión · se sincroniza al volver";if(s.status==="error")return"Error: "+(s.msg||"");if(s.pending)return"Cambios por subir…";return"Sincronizado "+syAgo(s.last);}
+function syTxt(s){if(!s.on)return"Desactivada";if(s.status==="syncing")return"Sincronizando…";if(s.status==="needauth")return"⚠ Toca para reconectar";if(s.status==="offline")return"Sin conexión · se sincroniza al volver";if(s.status==="error")return"Error: "+(s.msg||"");if(s.pending)return"Cambios por subir…";return"Sincronizado "+syAgo(s.last);}
 function syColor(s){return !s.on?"#64748b":s.status==="needauth"||s.status==="error"?"#fbbf24":s.status==="offline"?"#94a3b8":"#4ade80";}
 function BackupModal({onClose}){
   const sy=useSyncState();const[bks,setBks]=React.useState(null);
@@ -611,7 +594,7 @@ function BackupModal({onClose}){
       </div>
       <div style={{background:"#0b0b16",border:"1px solid "+(sy.on?syColor(sy)+"66":"#1e293b"),borderRadius:12,padding:"12px 13px",marginBottom:13}}>
         <div style={{display:"flex",alignItems:"center",gap:10}}><span style={{fontSize:18}}>☁️</span><div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700,color:"#2dd4bf"}}>Sincronización con Google Drive</div><div style={{fontSize:11,color:syColor(sy),marginTop:2}}>{syTxt(sy)}</div></div></div>
-        {!sy.on&&<div onClick={()=>window.NexusSync.connect()} style={{marginTop:10,textAlign:"center",border:"1px solid #2dd4bf66",borderRadius:9,padding:"9px 0",color:"#2dd4bf",fontWeight:700,fontSize:12,cursor:"pointer"}}>Conectar con Google</div>}
+        {!sy.on&&<div onClick={()=>window.NexusSync.connect()} style={{marginTop:10,textAlign:"center",border:"1px solid #2dd4bf66",borderRadius:9,padding:"9px 0",color:"#2dd4bf",fontWeight:700,fontSize:12,cursor:"pointer"}}>Conectar con mi Drive</div>}
         {sy.on&&<div style={{display:"flex",gap:8,marginTop:10,flexWrap:"wrap"}}>
           {sy.status==="needauth"?<div onClick={()=>window.NexusSync.reconnect()} style={{flex:1,textAlign:"center",border:"1px solid #fbbf2466",borderRadius:9,padding:"8px 6px",color:"#fbbf24",fontWeight:700,fontSize:11,cursor:"pointer"}}>Reconectar</div>
             :<div onClick={()=>window.NexusSync.sync()} style={{flex:1,textAlign:"center",border:"1px solid #2dd4bf66",borderRadius:9,padding:"8px 6px",color:"#2dd4bf",fontWeight:700,fontSize:11,cursor:"pointer"}}>Sincronizar ahora</div>}
@@ -624,7 +607,7 @@ function BackupModal({onClose}){
           {bks.map(f=><div key={f.id} onClick={()=>restaurar(f)} style={{padding:"7px 2px",borderBottom:"1px solid #12121f",cursor:"pointer",fontSize:10,color:"#94a3b8",display:"flex",justifyContent:"space-between",gap:8}}><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{f.name.replace("backup-","").replace(".json","")}</span><span style={{color:"#475569",flexShrink:0}}>{new Date(f.modifiedTime).toLocaleDateString()}</span></div>)}
           <div style={{fontSize:9,color:"#475569",padding:"6px 0 0"}}>Toca una copia para restaurarla.</div>
         </div>}
-        <div style={{fontSize:9,color:"#475569",lineHeight:1.5,marginTop:8}}>Los datos se guardan en una carpeta privada de tu Drive que solo esta app puede ver. Cada dispositivo debe conectarse una vez.</div>
+        <div style={{fontSize:9,color:"#475569",lineHeight:1.5,marginTop:8}}>Los datos se guardan en la carpeta «Nexus Flow Sync» de tu Google Drive. Cada dispositivo se conecta una sola vez con el código de conexión.</div>
       </div>
       <div onClick={exportar} style={{...card,borderColor:GOLD+"55",marginBottom:10}}>
         <div style={{display:"flex",alignItems:"center",gap:11}}><span style={{fontSize:18}}>💾</span><div><div style={{fontSize:13,fontWeight:700,color:GOLD}}>Generar respaldo combinado</div><div style={{fontSize:10,color:"#64748b"}}>Descarga un archivo con todo CFP, CFC y Agenda Personal</div></div></div>
