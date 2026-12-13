@@ -199,7 +199,10 @@ function createNexusSync(env){
   function call(body){
     var c=cfg();if(!c||!c.u||!c.k)return Promise.reject(err('Falta el código de conexión','auth'));
     var o=Object.assign({k:c.k},body);
-    return fetch(c.u,{method:'POST',body:JSON.stringify(o),redirect:'follow'}).then(function(r){return r.text();},function(){throw err('Sin conexión','net');}).then(function(t){
+    return fetch(c.u,{method:'POST',body:JSON.stringify(o),redirect:'follow'}).then(function(r){return r.text();},function(){
+      if(typeof navigator!=='undefined'&&navigator.onLine===false)throw err('Sin conexión','net');
+      return fetch(c.u,{method:'POST',mode:'no-cors',body:'{}'}).then(function(){throw err('Google sí respondió, pero el navegador no pudo leer la respuesta. Casi seguro la implementación no está en acceso "Cualquier persona". En Apps Script: Implementar > Administrar implementaciones > editar (lápiz) > Quién tiene acceso: Cualquier persona > Versión: Nueva versión > Implementar.','config');},function(){throw err('No se pudo contactar la dirección del script. Revisa que sea la que termina en /exec y que tengas internet.','net');});
+    }).then(function(t){
       var j;try{j=JSON.parse(t);}catch(e){throw err('El script no respondió como se esperaba. Revisa que esté desplegado con acceso "Cualquier persona" y que usaste la dirección que termina en /exec.','config');}
       if(!j.ok){if(j.error==='auth')throw err('La clave no coincide; vuelve a pegar el código de conexión','auth');if(j.error==='conflict')throw err('conflicto','conflict');throw err('Script: '+j.error,'script');}
       return j;});}
