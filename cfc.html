@@ -2216,6 +2216,7 @@ function ActividadDetalle({a,contactos,empresas,oportunidades,catalogos,onEdit,o
         </div>
         {fila("FECHA",efFech?fmtF(efFech)+(a.hora?" · "+a.hora:""):"Sin fecha")}
         {fila("CONTACTO",cto?nombreDisplay(cto):"")}
+        {fila("PUESTO",cto?(((cEmpresas(cto)[0])||{}).puesto||""):"")}
         {fila("EMPRESA",empSin)}{fila("CON QUIÉN",(!cto&&a.empresaId)?(a.conQuien||""):"")}
         {fila("EMPRESA",empObj?empObj.nombre:"")}
         {fila("OPORTUNIDAD",opo?opo.concepto:"")}
@@ -2299,6 +2300,7 @@ function ActividadesList({acts,allActs,contactos,oportunidades,empresas,showCont
                   {showContacto&&c?nombreDisplay(c):(showContacto&&empSinC?<span style={{color:"#7dd3fc"}}>🏢 {empSinC}</span>:(a.tipoAccion||"Actividad"))}
                   {showContacto&&c&&empN&&<span style={{color:"#475569",fontWeight:400}}> │ </span>}
                   {showContacto&&empN&&<span style={{color:"#7dd3fc",fontWeight:700}}>{empN}</span>}
+                  {showContacto&&c&&((cEmpresas(c)[0])||{}).puesto&&<div style={{fontSize:10,color:"#94a3b8",fontWeight:500,marginTop:1}}>💼 {cEmpresas(c)[0].puesto}</div>}
                 </div>
               </div>
               <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",flexShrink:0}}>

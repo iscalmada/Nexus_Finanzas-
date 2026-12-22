@@ -487,6 +487,7 @@ function ActividadDetalle({a,cfcContactos,cfcEmpresas,cfcOportunidades,catEtique
         </div>
         {fila("FECHA",efFech?fmtF(efFech)+(a.hora?" · "+a.hora:""):"Sin fecha")}
         {fila("CONTACTO",ctNombre)}
+        {fila("PUESTO",ctoObj?(((ctoObj.empresas||[])[0]||{}).puesto||""):"")}
         {fila("EMPRESA",empObj?empObj.nombre:"")}
         {fila("CON QUIÉN",!ctoObj&&a.conQuien?a.conQuien:"")}
         {fila("OPORTUNIDAD",opo?opo.concepto:"")}
@@ -565,6 +566,7 @@ function ActCard({a,cfcContactos,cfcEmpresas,cfcOportunidades,onTap,onEdit,expan
         <div style={{flex:1,minWidth:0}}>
           <div style={{fontSize:13,fontWeight:800,wordBreak:"break-word",lineHeight:1.3}}>{esContactar?(ctNombre||empNombre||"Contacto no definido"):(a.asunto||a.tipoAccion||"Actividad")}</div>
           {esContactar&&ctNombre&&empNombre&&<div style={{fontSize:10,color:"#3b82f6",marginTop:1}}>{empNombre}</div>}
+          {esContactar&&ctoObj&&((ctoObj.empresas||[])[0]||{}).puesto&&<div style={{fontSize:10,color:"#94a3b8",marginTop:1}}>💼 {ctoObj.empresas[0].puesto}</div>}
           {esContactar&&!ctNombre&&empNombre&&<div style={{fontSize:10,color:"#7dd3fc",marginTop:1}}>🏢 Sin contacto conocido{a.conQuien?` · 🗣 ${a.conQuien}`:""}</div>}
           {!esContactar&&ctoObj&&(()=>{const opv=a.oportunidadId?(cfcOportunidades||[]).find(o=>o.id===a.oportunidadId):null;return <div style={{fontSize:10,color:"#3b82f6",marginTop:1}}>👤 {ctoObj.prefijo?ctoObj.prefijo+" ":""}{ctoObj.nombreCompleto}{opv?` · 🎯 ${(opv.etapa||"").replace("Oportunidad ","")}`:""}</div>;})()}
         </div>
