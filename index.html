@@ -68,6 +68,19 @@ function createNexusSync(env){
   function hashes(o){var r={};Object.keys(o).forEach(function(k){r[k]=hs(o[k]);});return r;}
   function diffKeys(a,b){var out=[],ks={};Object.keys(a).concat(Object.keys(b)).forEach(function(k){ks[k]=1;});Object.keys(ks).forEach(function(k){if(a[k]!==b[k])out.push(k);});return out;}
   function loadMeta(){try{return JSON.parse(st.getItem(META)||'{}')||{};}catch(e){return {};}}
+  /* Claves que son un "mapa" {clave:valor} (p. ej. presupuestos): si ambos equipos las cambian, se fusionan por entrada en vez de que una versión pise a la otra */
+  var MAPK={nexus_presupuestos:1};
+  function bm(o){meta.baseMap={};Object.keys(MAPK).forEach(function(k){if(o&&o[k]!==undefined)meta.baseMap[k]=o[k];});}
+  function pj(x){try{var v=JSON.parse(x);return v&&typeof v==='object'&&!Array.isArray(v)?v:null;}catch(e){return null;}}
+  function mergeMap(lv,rv,bv,remoteNewer){
+    var Lm=pj(lv),Rm=pj(rv);if(!Lm||!Rm)return null;var Bm=bv==null?null:pj(bv),ks={},out={};
+    Object.keys(Lm).concat(Object.keys(Rm)).forEach(function(k){ks[k]=1;});
+    Object.keys(ks).sort().forEach(function(k){
+      var l=Lm[k],r=Rm[k],v;
+      if(Bm){var b=Bm[k],lc=l!==b,rc=r!==b;v=(!lc&&!rc)?l:(lc&&!rc)?l:(!lc&&rc)?r:(remoteNewer?r:l);}
+      else v=(l===undefined)?r:(r===undefined)?l:(remoteNewer?r:l);
+      if(v!==undefined)out[k]=v;});
+    return JSON.stringify(out);}
   var meta=loadMeta();
   function saveMeta(){try{st.setItem(META,JSON.stringify(meta));}catch(e){}}
   if(meta.on&&!(env.configured&&env.configured())){meta.on=false;meta.base=null;saveMeta();}
@@ -94,19 +107,19 @@ function createNexusSync(env){
 
   async function pushLocal(rm,local,lh){
     var res=await putMain(payload(local),rm.md5Checksum);
-    meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();}
+    meta.remoteMd5=res.md5Checksum;meta.base=lh;bm(local);meta.localChange=null;meta.lastSync=iso();saveMeta();}
 
   async function firstSync(local,lh,rm){
-    if(!rm){var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
+    if(!rm){var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;bm(local);meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
     var R=await download(),rk=R.keys||{},rh=hashes(rk);
-    if(!diffKeys(lh,rh).length){meta.remoteMd5=rm.md5Checksum;meta.base=lh;meta.lastSync=iso();saveMeta();return;}
+    if(!diffKeys(lh,rh).length){meta.remoteMd5=rm.md5Checksum;meta.base=lh;bm(local);meta.lastSync=iso();saveMeta();return;}
     var choice=await env.askFirst({remoteAt:R.updatedAt,remoteDevice:R.device,remote:sumTxt(sumKeys(rk)),local:sumTxt(sumKeys(local))});
     if(choice==='drive'){
       await backupLocal(local,'antes-de-usar-drive');
-      applyExact(rk);meta.remoteMd5=rm.md5Checksum;meta.base=rh;meta.localChange=null;meta.lastSync=iso();saveMeta();env.reload();
+      applyExact(rk);meta.remoteMd5=rm.md5Checksum;meta.base=rh;bm(rk);meta.localChange=null;meta.lastSync=iso();saveMeta();env.reload();
     }else if(choice==='device'){
       await B.backupMain('backup-antes-de-reemplazar-'+stamp()+'.json');
-      var res2=await putMain(payload(local),rm.md5Checksum);meta.remoteMd5=res2.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();
+      var res2=await putMain(payload(local),rm.md5Checksum);meta.remoteMd5=res2.md5Checksum;meta.base=lh;bm(local);meta.localChange=null;meta.lastSync=iso();saveMeta();
     }else{meta.on=false;meta.base=null;saveMeta();setS('off','Sincronización cancelada');}
   }
 
@@ -117,7 +130,10 @@ function createNexusSync(env){
     var merged={},takeRemote=false,conflicts=0;
     Object.keys(all).forEach(function(k){
       var lH=lh[k],rH=rh[k],bH=base[k],lc=lH!==bH,rc=rH!==bH,pick;
-      if(!lc&&!rc)pick='l';else if(lc&&!rc)pick='l';else if(!lc&&rc)pick='r';else if(lH===rH)pick='l';else{conflicts++;pick=remoteNewer?'r':'l';}
+      if(!lc&&!rc)pick='l';else if(lc&&!rc)pick='l';else if(!lc&&rc)pick='r';else if(lH===rH)pick='l';else{
+        var mv=MAPK[k]?mergeMap(local[k],rk[k],(meta.baseMap||{})[k],remoteNewer):null;
+        if(mv!==null){merged[k]=mv;if(mv!==local[k])takeRemote=true;return;}
+        conflicts++;pick=remoteNewer?'r':'l';}
       var v=pick==='l'?local[k]:rk[k];
       if(v!==undefined)merged[k]=v;
       if(pick==='r'&&local[k]!==rk[k])takeRemote=true;
@@ -127,14 +143,14 @@ function createNexusSync(env){
     if(needPush){var res=await putMain(payload(merged),rm.md5Checksum);meta.remoteMd5=res.md5Checksum;}
     else meta.remoteMd5=rm.md5Checksum;
     applyExact(merged);
-    meta.base=mh;meta.localChange=null;meta.lastSync=iso();if(conflicts)meta.lastConflict={at:iso(),n:conflicts};saveMeta();
+    meta.base=mh;bm(merged);meta.localChange=null;meta.lastSync=iso();if(conflicts)meta.lastConflict={at:iso(),n:conflicts};saveMeta();
     if(takeRemote)env.reload();
   }
 
   async function run(){
     var local=collect(),lh=hashes(local),rm=await findMain();
     if(!meta.base)return firstSync(local,lh,rm);
-    if(!rm){var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
+    if(!rm){var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;bm(local);meta.localChange=null;meta.lastSync=iso();saveMeta();return;}
     var remoteChanged=rm.md5Checksum!==meta.remoteMd5,changed=diffKeys(lh,meta.base).length>0;
     if(!remoteChanged&&!changed){meta.lastSync=iso();saveMeta();return;}
     if(!remoteChanged)return pushLocal(rm,local,lh);
@@ -183,7 +199,7 @@ function createNexusSync(env){
       var r=await B.getFile(id),R=JSON.parse(r.content),rk=R.keys||{};
       await backupLocal(collect(),'antes-de-restaurar');
       applyExact(rk);var local=collect(),lh=hashes(local),rm=await findMain();
-      if(rm)await pushLocal(rm,local,lh);else{var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;meta.lastSync=iso();saveMeta();}
+      if(rm)await pushLocal(rm,local,lh);else{var res=await putMain(payload(local),'0');meta.remoteMd5=res.md5Checksum;meta.base=lh;bm(local);meta.lastSync=iso();saveMeta();}
       setS('ok','');env.reload();
     }catch(e){setS('error',String(e&&e.message||e).slice(0,140));}finally{busy=false;}}
   emit();
