@@ -85,7 +85,7 @@ function titleCase(s){
 function exportBackup(contactos,empresas,oportunidades,catalogos,productos){
   try{
     const cs=contactos.map(c=>({Nombre:c.nombreCompleto,Alias:c.alias||"",Actividad:c.actividad||"",
-      Empresa:((empresas.find(e=>e.id===c.empresaId)||{}).nombre)||"",Rol:c.rolEmpresa||"",
+      Empresa:((empresas.find(e=>e.id===c.empresaId)||{}).nombre)||"",Rol:c.rolEmpresa||"",Puesto:((cEmpresas(c)[0])||{}).puesto||"",
       Telefono:c.telefono||"",Correo:c.correo||"",Circulo:c.circulo||"",Relacion:c.relacion||"",
       NivelDeCercania:c.cercania||"",NivelEconomico:c.nivelEconomico||"",Potencial:c.potencial||"",CapacidadReferidor:c.capacidadRef||"",
       EtapaPrincipal:c.etapaPrincipal||"",EtapaEspecifica:c.etapaEspecifica||"",TipoPersona:c.tipoPersona||"",
@@ -221,7 +221,7 @@ function ContactoModal({init,catalogos,empresas,onCreateEmpresa,onSave,onClose})
   const set=(k,v)=>setF(p=>({...p,[k]:v}));
   const empList=f.empresas||(f.empresaId?[{empresaId:f.empresaId,rol:f.rolEmpresa||""}]:[]);
   const setEmps=(arr)=>setF(p=>({...p,empresas:arr}));
-  const addEmpRow=()=>setEmps([...empList,{empresaId:"",rol:""}]);
+  const addEmpRow=()=>setEmps([...empList,{empresaId:"",rol:"",puesto:""}]);
   const setEmpRow=(i,k,v)=>setEmps(empList.map((x,j)=>j===i?{...x,[k]:v}:x));
   const delEmpRow=(i)=>setEmps(empList.filter((x,j)=>j!==i));
   const espDisp=(catalogos.etapaEspecifica||[]).filter(e=>!f.etapaPrincipal||e.principal===f.etapaPrincipal);
@@ -287,6 +287,7 @@ function ContactoModal({init,catalogos,empresas,onCreateEmpresa,onSave,onClose})
           </Field>
           <Field label="Rol"><CatSelect cat={catalogos.rolEmpresa} value={row.rol} onChange={v=>setEmpRow(i,"rol",v)}/></Field>
         </div>
+        <Field label="Puesto"><input style={S.inp} value={row.puesto||""} onChange={e=>setEmpRow(i,"puesto",e.target.value)} placeholder="Ej. Director de Finanzas, Gerente de compras…"/></Field>
         <button style={{...S.pill(false,"#f87171"),marginTop:6,padding:"4px 10px",fontSize:11}} onClick={()=>delEmpRow(i)}>Quitar empresa</button>
       </div>)}
       <button style={{...S.pill(true,GOLD),marginBottom:4,padding:"7px 12px",fontWeight:700}} onClick={addEmpRow}>+ Agregar empresa</button>
@@ -446,7 +447,7 @@ function ContactoDetalle({c,contactos,catalogos,empresas,actividades,oportunidad
       <div style={S.card()}>
         <div style={S.sTit}>Generales</div>
         <Row k="Actividad" v={c.actividad}/>
-        {cEmpresas(c).map((x,i)=>{const e=empresas.find(em=>em.id===x.empresaId);return e?<Row key={i} k={i===0?"Empresa":"Empresa "+(i+1)} v={e.nombre+(x.rol?" · "+x.rol:"")}/>:null;})}
+        {cEmpresas(c).map((x,i)=>{const e=empresas.find(em=>em.id===x.empresaId);return e?<Row key={i} k={i===0?"Empresa":"Empresa "+(i+1)} v={e.nombre+(x.rol?" · "+x.rol:"")+(x.puesto?" · "+x.puesto:"")}/>:null;})}
         <Row k="Teléfono" v={c.telefono}/>
         <Row k="Correo" v={c.correo}/>
         <Row k="Domicilio" v={c.domicilio}/>
@@ -850,11 +851,13 @@ function EmpresaModal({init,catalogos,onSave,onClose}){
     <button style={S.cancB} onClick={onClose}>Cancelar</button>
   </div></div>;
 }
-function Empresas({empresas,setEmpresas,contactos,catalogos,goContacto}){
+function Empresas({empresas,setEmpresas,contactos,catalogos,goContacto,actividades,verAct,openAct}){
   const[sel,setSel]=useState(null);const[modal,setModal]=useState(null);const[q,setQ]=useState("");
   const save=(d)=>{setEmpresas(prev=>{if(d.id)return prev.map(e=>e.id===d.id?d:e);const nid="e"+(Math.max(0,...prev.map(e=>parseInt((e.id||"e0").slice(1))||0))+1);return[...prev,{...d,id:nid}];});setModal(null);};
   const del=(e)=>{const n=contactos.filter(c=>cEmpresas(c).some(x=>x.empresaId===e.id)).length;
     if(n>0){alert(`Esta empresa tiene ${n} contacto(s) vinculado(s). Desvincúlalos o reasígnalos primero (desde cada contacto, en "Empresa vinculada").`);return;}
+    const nA=(actividades||[]).filter(a=>!a.contactoId&&a.empresaId===e.id).length;
+    if(nA>0){alert(`Esta empresa tiene ${nA} actividad(es) de la Agenda sin contacto. Reasígnalas a un contacto o elimínalas primero.`);return;}
     if(window.confirm("¿Eliminar esta empresa? Esta acción no se puede deshacer."))
       {setEmpresas(prev=>prev.filter(x=>x.id!==e.id));setSel(null);}};
   const list=empresas.filter(e=>!q||(e.nombre||"").toLowerCase().includes(q.toLowerCase())).sort((a,b)=>(a.nombre||"").localeCompare(b.nombre||""));
@@ -877,9 +880,13 @@ function Empresas({empresas,setEmpresas,contactos,catalogos,goContacto}){
         <div style={S.card()}>
           <div style={S.sTit}>Contactos vinculados ({vinc.length})</div>
           {vinc.map(c=><div key={c.id} onClick={()=>goContacto(c.id)} style={{...S.detRow,cursor:"pointer"}}>
-            <span style={{fontWeight:600}}>{nombreDisplay(c)}</span><span style={{...S.detK}}>{(cEmpresas(c).find(x=>x.empresaId===e.id)||{}).rol||""}</span></div>)}
+            <span style={{fontWeight:600}}>{nombreDisplay(c)}</span><span style={{...S.detK}}>{(()=>{const x=cEmpresas(c).find(x=>x.empresaId===e.id)||{};return [x.rol,x.puesto].filter(Boolean).join(" · ");})()}</span></div>)}
           {vinc.length===0&&<div style={{fontSize:11,color:"#475569"}}>Aún sin contactos vinculados.</div>}
         </div>
+        {(()=>{const actsE=(actividades||[]).filter(a=>!a.contactoId&&a.empresaId===e.id);return actsE.length>0&&<div style={S.card()}>
+          <div style={S.sTit}>Agenda CFC sin contacto ({actsE.length})</div>
+          <ActividadesList acts={actsE} contactos={contactos} empresas={empresas} showContacto={false} onTap={(a)=>verAct?verAct(a):(openAct&&openAct(a,null))} onEdit={(a)=>openAct&&openAct(a,null)}/>
+        </div>;})()}
         <button style={{...S.cancB,color:"#f87171",borderColor:"#f8717144"}} onClick={()=>del(e)}>Eliminar empresa</button>
       </div>
       {modal&&<EmpresaModal init={modal} catalogos={catalogos} onSave={save} onClose={()=>setModal(null)}/>}
@@ -1756,7 +1763,7 @@ function Inicio({contactos,empresas,actividades,oportunidades,openAct,verAct,ope
         <div style={S.sTit}>{proxOpen?"\u25BE ":"\u25B8 "}Próximas actividades{prox.length?` (${prox.length})`:""}</div>
         {proxOpen&&<input type="date" onClick={e=>e.stopPropagation()} style={{width:"auto",background:"#13131f",border:"1px solid #1e293b",borderRadius:8,padding:"5px 8px",color:"#e2e8f0",fontSize:11,outline:"none"}} value={limite} onChange={e=>setLimite(e.target.value)} title="Hasta fecha"/>}
       </div>
-      {proxOpen&&<ActividadesList acts={prox} contactos={contactos} showContacto={true} asc={true} noSort={true} onTap={(a)=>verAct?verAct(a):openAct(a,a.contactoId)} onEdit={(a)=>openAct(a,a.contactoId)}/>}
+      {proxOpen&&<ActividadesList acts={prox} contactos={contactos} empresas={empresas} showContacto={true} asc={true} noSort={true} onTap={(a)=>verAct?verAct(a):openAct(a,a.contactoId)} onEdit={(a)=>openAct(a,a.contactoId)}/>}
     </div>
   </div>;
 }
@@ -1834,7 +1841,7 @@ const aplicaPatchAct=(a,p)=>{const r={...a,...p};if(p&&p.estatus!==undefined&&p.
 
 /* ════════ BUSCA CONTACTO/EMPRESA CFC ════════ */
 function normTxt(s){return (s||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();}
-function BuscaCtoEmpCFC({contactos,empresas,value,onChange,placeholder,onAdd}){
+function BuscaCtoEmpCFC({contactos,empresas,value,onChange,placeholder,onAdd,onPickEmp}){
   const[q,setQ]=useState("");
   const[open,setOpen]=useState(false);
   const sel=contactos.find(c=>c.id===value);
@@ -1866,7 +1873,7 @@ function BuscaCtoEmpCFC({contactos,empresas,value,onChange,placeholder,onAdd}){
       {onAdd&&<button style={{...S.pill(false,"#2dd4bf"),padding:"0 12px",fontWeight:700,fontSize:12,flexShrink:0}} onClick={()=>onAdd(q)}>+ Nuevo</button>}
     </div>
     {open&&q.trim().length>=2&&results.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,zIndex:400,background:"#0d0d1a",border:"1px solid #1e293b",borderRadius:10,boxShadow:"0 8px 24px rgba(0,0,0,.8)",marginTop:4,maxHeight:260,overflowY:"auto"}}>
-      {results.map((r,i)=><div key={i} style={{padding:"10px 13px",borderBottom:"1px solid #0f172a",cursor:"pointer"}} onClick={()=>{onChange(r.id);setQ("");setOpen(false);}}>
+      {results.map((r,i)=><div key={i} style={{padding:"10px 13px",borderBottom:"1px solid #0f172a",cursor:"pointer"}} onClick={()=>{if(r.kind==="emp"&&onPickEmp&&r.empId)onPickEmp(r.empId);else onChange(r.id);setQ("");setOpen(false);}}>
         <div style={{fontSize:13,fontWeight:700,color:"#e2e8f0"}}>{r.kind==="emp"?"🏢":"👤"} {r.label}</div>
         {r.sub&&<div style={{fontSize:10,color:"#475569",marginTop:2}}>{r.sub}</div>}
       </div>)}
@@ -1877,6 +1884,8 @@ function BuscaCtoEmpCFC({contactos,empresas,value,onChange,placeholder,onAdd}){
 
 function ActividadModal({init,contactos,empresas,catalogos,oportunidades,actividades,fixedContacto,onUpdateContacto,onUpdateOportunidad,onSave,onSaveExtra,onDelete,onClose,onCreateContacto,onCreateEmpresa}){
   const[nuevoCto,setNuevoCto]=useState(null);
+  const[sinCto,setSinCto]=useState(()=>!!(init&&init.empresaId&&!init.contactoId&&!fixedContacto)); // Contactar a una empresa sin contacto conocido
+  const[nuevaEmpAct,setNuevaEmpAct]=useState(null);
   const[esCopia,setEsCopia]=useState(false);
   const[showAvance,setShowAvance]=useState(false);
   const[moveToProjectId,setMoveToProjectId]=useState("");
@@ -1884,9 +1893,10 @@ function ActividadModal({init,contactos,empresas,catalogos,oportunidades,activid
   const set=(k,v)=>setF(p=>({...p,[k]:v}));
   const esContactar=f.enfoque==="Contactar";
   const esInterno=!esContactar;
-  const cid=!esInterno?(f.contactoId||fixedContacto):null;
+  const cid=!esInterno&&!sinCto?(f.contactoId||fixedContacto):null;
+  const destSin=!esInterno&&sinCto&&f.empresaId?{contactoId:null,empresaId:f.empresaId,conQuien:f.conQuien||null}:null; // destino "solo empresa"
   const cont=cid?contactos.find(c=>c.id===cid):null;
-  const opsCont=!esInterno?(oportunidades||[]).filter(o=>
+  const opsCont=(!esInterno&&cid)?(oportunidades||[]).filter(o=>
     o.contactoPrincipalId===cid||o.contactoId===cid||
     (o.contactosOperativosIds||[o.contactoOperativoId].filter(Boolean)).includes(cid)||
     o.aliadoEstrategicoId===cid||o.aliadoComercialId===cid
@@ -1915,11 +1925,11 @@ function ActividadModal({init,contactos,empresas,catalogos,oportunidades,activid
       }
     }
     if(!esInterno){
-      const cid=f.contactoId||fixedContacto;
-      if(!cid){alert("Selecciona un contacto");return;}
+      const cid=sinCto?null:(f.contactoId||fixedContacto);
+      if(!cid&&!destSin){alert(sinCto?"Elige la empresa a contactar":"Selecciona un contacto, o marca \"No conozco el contacto\" y elige la empresa");return;}
       
       if(!f.tipoAccion){alert("Indica el tipo de acción");return;}
-      onSave({...f,contactoId:cid,asunto:null});
+      onSave({...f,...(cid?{contactoId:cid,empresaId:null,conQuien:null}:destSin),asunto:null});
     } else {
       if(modo==="proyecto"){
         if(!(f.subtareas||[]).length){alert("Agrega al menos una subtarea al proyecto");return;}
@@ -1956,19 +1966,19 @@ function ActividadModal({init,contactos,empresas,catalogos,oportunidades,activid
       }
     }
     if(!esInterno&&f.estatus==="Cerrada"&&window.confirm("Actividad cerrada. ¿Agendar la siguiente acción para este contacto?")){
-      const cid=f.contactoId||fixedContacto;
-      setF({contactoId:cid,oportunidadId:f.oportunidadId||null,estatus:"Programada",fecha:"",hora:null,prioridad:f.prioridad||"Media",tipoAccion:"",servicioSolucion:null,intencion:"",resultado:"",enfoque:"Contactar",modoTarea:"unica"});
+      const cid=sinCto?null:(f.contactoId||fixedContacto);
+      setF({...(cid?{contactoId:cid}:(destSin||{contactoId:null})),oportunidadId:f.oportunidadId||null,estatus:"Programada",fecha:"",hora:null,prioridad:f.prioridad||"Media",tipoAccion:"",servicioSolucion:null,intencion:"",resultado:"",enfoque:"Contactar",modoTarea:"unica"});
       return;
     }
     onClose();
   };
   const cerrarSinRespuesta=()=>{
-    if(!cid){alert("Selecciona un contacto");return;}
+    if(!cid&&!destSin){alert(sinCto?"Elige la empresa a contactar":"Selecciona un contacto");return;}
     
     if(!f.tipoAccion){alert("Indica el tipo de acción");return;}
-    onSave({...f,contactoId:cid,estatus:"Cerrada",resultado:f.resultado||"Sin respuesta"});
+    onSave({...f,...(cid?{contactoId:cid,empresaId:null,conQuien:null}:destSin),estatus:"Cerrada",resultado:f.resultado||"Sin respuesta"});
     if(window.confirm("Cerrada sin respuesta. ¿Agendar la siguiente acción para este contacto?")){
-      setF({contactoId:cid,oportunidadId:f.oportunidadId||null,estatus:"Programada",fecha:"",hora:null,prioridad:f.prioridad||"Media",tipoAccion:f.tipoAccion||"",servicioSolucion:f.servicioSolucion||null,intencion:"",resultado:"",enfoque:"Contactar"});
+      setF({...(cid?{contactoId:cid}:destSin),oportunidadId:f.oportunidadId||null,estatus:"Programada",fecha:"",hora:null,prioridad:f.prioridad||"Media",tipoAccion:f.tipoAccion||"",servicioSolucion:f.servicioSolucion||null,intencion:"",resultado:"",enfoque:"Contactar"});
       setEsCopia(false);return;
     }
     onClose();
@@ -1991,9 +2001,17 @@ function ActividadModal({init,contactos,empresas,catalogos,oportunidades,activid
     {!esInterno&&(<>
       {fixedContacto
         ? <div style={{fontSize:11,color:"#64748b",marginBottom:12,padding:"9px 11px",background:"#13131f",borderRadius:8}}>Contacto: <b style={{color:"#e2e8f0"}}>{cont?nombreDisplay(cont):"—"}</b>{cont&&cont.etapaPrincipal?` · ${cont.etapaPrincipal}`:""}</div>
+        : sinCto
+        ? <Field label="Empresa a contactar (sin contacto conocido)">
+            <BuscaSelect opciones={(empresas||[]).slice().sort((a,b)=>(a.nombre||"").localeCompare(b.nombre||"")).map(e=>({id:e.id,label:e.nombre}))} value={f.empresaId||null} onChange={v=>set("empresaId",v||null)} placeholder="— Selecciona empresa —" vacioLabel="— Sin empresa —" addLabel="empresa" onAdd={(nombre)=>{setNuevaEmpAct({nombre:nombre||""});return null;}}/>
+            <input style={{...S.inp,marginTop:6}} value={f.conQuien||""} onChange={e=>set("conQuien",e.target.value)} placeholder="Con quién hablé / quién atendió (opcional)"/>
+            <button style={{...S.pill(false,"#60a5fa"),marginTop:6,padding:"5px 10px",fontSize:11}} onClick={()=>{setSinCto(false);set("empresaId",null);set("conQuien",null);}}>👤 Mejor elegir un contacto</button>
+            {nuevaEmpAct&&<div onClick={e=>e.stopPropagation()}><EmpresaModal init={nuevaEmpAct} catalogos={catalogos} onSave={(d)=>{const nid=onCreateEmpresa(d);set("empresaId",nid);setNuevaEmpAct(null);}} onClose={()=>setNuevaEmpAct(null)}/></div>}
+          </Field>
         : <Field label="Contacto">
-            <BuscaCtoEmpCFC contactos={contactos||[]} empresas={empresas||[]} value={f.contactoId} onChange={v=>{set("contactoId",v||null);}} placeholder="🔍 Buscar nombre o empresa…" onAdd={(nombre)=>{setNuevoCto({nombre:nombre||null});}}/>
+            <BuscaCtoEmpCFC contactos={contactos||[]} empresas={empresas||[]} value={f.contactoId} onChange={v=>{set("contactoId",v||null);}} onPickEmp={(eid)=>{setSinCto(true);setF(p=>({...p,contactoId:null,empresaId:eid}));}} placeholder="🔍 Buscar nombre o empresa…" onAdd={(nombre)=>{setNuevoCto({nombre:nombre||null});}}/>
             {nuevoCto&&<div onClick={e=>e.stopPropagation()}><ContactoModal init={nuevoCto} catalogos={catalogos} empresas={empresas} onCreateEmpresa={onCreateEmpresa} onSave={(d)=>{const id=onCreateContacto(d);set("contactoId",id);setNuevoCto(null);}} onClose={()=>setNuevoCto(null)}/></div>}
+            {!f.contactoId&&<button style={{...S.pill(false,"#2dd4bf"),marginTop:6,padding:"5px 10px",fontSize:11}} onClick={()=>{setSinCto(true);set("contactoId",null);}}>🏢 No conozco el contacto (solo la empresa)</button>}
           </Field>}
     </>)}
 
@@ -2066,7 +2084,7 @@ function ActividadModal({init,contactos,empresas,catalogos,oportunidades,activid
               </div>
             </div>
           )}
-          {opsCont.length===0&&<div style={{fontSize:9,color:"#64748b",marginBottom:5}}>Este contacto no aparece en ninguna oportunidad directamente — puedes vincular a cualquiera.</div>}
+          {opsCont.length===0&&<div style={{fontSize:9,color:"#64748b",marginBottom:5}}>{sinCto?"Sin contacto conocido: si aplica, elige la oportunidad manualmente.":"Este contacto no aparece en ninguna oportunidad directamente — puedes vincular a cualquiera."}</div>}
           <select style={{...S.sel,borderColor:!f.oportunidadId&&opsCont.filter(ABIERTA).length>0?"#fbbf2466":undefined}} value={f.oportunidadId||""} onChange={e=>set("oportunidadId",e.target.value||null)}>
             <option value="">— Sin vincular a oportunidad —</option>
             {opsCont.filter(ABIERTA).length>0&&<optgroup label="── Del contacto ──">
@@ -2166,6 +2184,7 @@ function ActividadDetalle({a,contactos,empresas,oportunidades,catalogos,onEdit,o
   const efPrio=proyPrioridad(a);
   const cto=(contactos||[]).find(x=>x.id===a.contactoId);
   const empObj=cto?(empresas||[]).find(e=>e.id===((cEmpresas(cto)[0])||{}).empresaId):null;
+  const empSin=(!cto&&a.empresaId)?(((empresas||[]).find(e=>e.id===a.empresaId))||{}).nombre||"":"";
   const opo=a.oportunidadId?(oportunidades||[]).find(o=>o.id===a.oportunidadId):null;
   const sol=a.servicioSolucion?((((catalogos&&catalogos.solucion)||[]).find(x=>x.id===a.servicioSolucion))||{}).nombre||a.servicioSolucion:"";
   const modo=a.modoTarea||"unica";
@@ -2187,7 +2206,7 @@ function ActividadDetalle({a,contactos,empresas,oportunidades,catalogos,onEdit,o
         <button style={{background:"none",border:"none",color:"#94a3b8",fontSize:20,cursor:"pointer",padding:"0 4px",lineHeight:1}} onClick={onClose}>✕</button>
       </div>
       <div style={{overflowY:"auto",padding:"0 16px 12px",flex:1}}>
-        <div style={{fontSize:15,fontWeight:700,color:"#e2e8f0",marginBottom:10,lineHeight:1.3,wordBreak:"break-word"}}>{a.asunto||(esCom&&cto?nombreDisplay(cto):"")||a.tipoAccion||"Sin asunto"}</div>
+        <div style={{fontSize:15,fontWeight:700,color:"#e2e8f0",marginBottom:10,lineHeight:1.3,wordBreak:"break-word"}}>{a.asunto||(esCom&&cto?nombreDisplay(cto):"")||(esCom&&empSin?"🏢 "+empSin:"")||a.tipoAccion||"Sin asunto"}</div>
         <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:12}}>
           {a.enfoque&&<span style={{...S.tag(ENF_CFC_COLOR[a.enfoque]||"#60a5fa"),fontSize:9}}>{ENF_CFC_ICON[a.enfoque]||"●"} {a.enfoque}</span>}
           <span style={{...S.tag(col),fontSize:9}}>{efEst}{a.cierreForzado?" · cierre forzado":""}</span>
@@ -2197,6 +2216,7 @@ function ActividadDetalle({a,contactos,empresas,oportunidades,catalogos,onEdit,o
         </div>
         {fila("FECHA",efFech?fmtF(efFech)+(a.hora?" · "+a.hora:""):"Sin fecha")}
         {fila("CONTACTO",cto?nombreDisplay(cto):"")}
+        {fila("EMPRESA",empSin)}{fila("CON QUIÉN",(!cto&&a.empresaId)?(a.conQuien||""):"")}
         {fila("EMPRESA",empObj?empObj.nombre:"")}
         {fila("OPORTUNIDAD",opo?opo.concepto:"")}
         {fila("SERVICIO",sol)}
@@ -2255,7 +2275,7 @@ function ActividadesList({acts,allActs,contactos,oportunidades,empresas,showCont
   const sorted=noSort?acts:acts.slice().sort((a,b)=>cmpEFP(nEFP(a),nEFP(b),"asc"));
   let hoyIdx=-1;if(hoy){for(let i=0;i<sorted.length;i++){if(hoyEst&&proyEstatus(sorted[i])!=="Programada")continue;const fx=proyFecha(sorted[i])||sorted[i].fecha||"";if(asc?(fx>=hoy):(fx<=hoy)){hoyIdx=i;break;}}}
   if(sorted.length===0)return <div style={{fontSize:11,color:"#475569",padding:"4px 0"}}>Sin actividades registradas.</div>;
-  return <div>{sorted.map((a,i)=>{const c=contactos.find(x=>x.id===a.contactoId);const efEst=proyEstatus(a);const col=EST_COLOR[efEst]||"#64748b";const op=a.oportunidadId&&(oportunidades||[]).find(o=>o.id===a.oportunidadId);const isSel=selectable&&selected&&selected.indexOf(a.id)>-1;const empN=(c&&empresas&&cEmpresas(c)[0])?((empresas.find(e=>e.id===cEmpresas(c)[0].empresaId)||{}).nombre||""):"";const _hoy=hoyISO();const _pend=(efEst==="Programada"||efEst==="En Proceso");const efFech=proyFecha(a)||a.fecha||"";const _rez=(_pend&&efFech&&efFech<_hoy)?Math.max(0,Math.round((Date.parse(_hoy)-Date.parse(efFech))/86400000)):0;const _rezC=_rez>=7?"#ef4444":_rez>=3?"#fb923c":_rez>=1?"#fbbf24":null;const esInterno=a.enfoque!=="Contactar";const esContactarA=a.enfoque==="Contactar";const modo=a.modoTarea||"unica";const tituloCard=esInterno?(a.asunto||a.tipoAccion||"Actividad"):(showContacto&&c?c.nombreCompleto:(a.tipoAccion||"Actividad"));
+  return <div>{sorted.map((a,i)=>{const c=contactos.find(x=>x.id===a.contactoId);const efEst=proyEstatus(a);const col=EST_COLOR[efEst]||"#64748b";const op=a.oportunidadId&&(oportunidades||[]).find(o=>o.id===a.oportunidadId);const isSel=selectable&&selected&&selected.indexOf(a.id)>-1;const empN=(c&&empresas&&cEmpresas(c)[0])?((empresas.find(e=>e.id===cEmpresas(c)[0].empresaId)||{}).nombre||""):"";const empSinC=(!c&&a.empresaId&&empresas)?((empresas.find(e=>e.id===a.empresaId)||{}).nombre||""):"";const _hoy=hoyISO();const _pend=(efEst==="Programada"||efEst==="En Proceso");const efFech=proyFecha(a)||a.fecha||"";const _rez=(_pend&&efFech&&efFech<_hoy)?Math.max(0,Math.round((Date.parse(_hoy)-Date.parse(efFech))/86400000)):0;const _rezC=_rez>=7?"#ef4444":_rez>=3?"#fb923c":_rez>=1?"#fbbf24":null;const esInterno=a.enfoque!=="Contactar";const esContactarA=a.enfoque==="Contactar";const modo=a.modoTarea||"unica";const tituloCard=esInterno?(a.asunto||a.tipoAccion||"Actividad"):(showContacto&&c?c.nombreCompleto:(a.tipoAccion||"Actividad"));
     const isExp=expandidos.has(a.id);     // mecanismo 2: expand subtareas
     const isDescExp=expandDesc.has(a.id); // mecanismo 1: expand descripción
     // hasDesc: ¿hay texto de descripción para el estatus efectivo actual?
@@ -2276,7 +2296,7 @@ function ActividadesList({acts,allActs,contactos,oportunidades,empresas,showCont
               <div style={{display:"flex",alignItems:"center",gap:7,minWidth:0,flex:1}}>
                 {selectable&&<span style={{width:16,height:16,flexShrink:0,borderRadius:"50%",border:isSel?"none":"1.5px solid #475569",background:isSel?GOLD:"transparent",color:"#0c0c16",fontSize:11,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center"}}>{isSel?"✓":""}</span>}
                 <div style={{fontSize:13,fontWeight:800,minWidth:0,wordBreak:"break-word",lineHeight:1.3}}>
-                  {showContacto&&c?nombreDisplay(c):(a.tipoAccion||"Actividad")}
+                  {showContacto&&c?nombreDisplay(c):(showContacto&&empSinC?<span style={{color:"#7dd3fc"}}>🏢 {empSinC}</span>:(a.tipoAccion||"Actividad"))}
                   {showContacto&&c&&empN&&<span style={{color:"#475569",fontWeight:400}}> │ </span>}
                   {showContacto&&empN&&<span style={{color:"#7dd3fc",fontWeight:700}}>{empN}</span>}
                 </div>
@@ -2343,6 +2363,7 @@ function ActividadesList({acts,allActs,contactos,oportunidades,empresas,showCont
             </div>
             {/* R3: contacto vinculado (si aplica) */}
             {a.contactoId&&(()=>{const ct=contactos.find(x=>x.id===a.contactoId);return ct?<div style={{fontSize:10,color:"#7dd3fc",marginTop:4}}>👤 {nombreDisplay(ct)}{op?` · 🎯 ${op.etapa}`:""}</div>:null;})()}
+            {!a.contactoId&&a.empresaId&&<div style={{fontSize:10,color:"#7dd3fc",marginTop:4}}>🏢 Sin contacto conocido{a.conQuien?` · 🗣 ${a.conQuien}`:""}{op?` · 🎯 ${op.etapa}`:""}</div>}
             {/* R4: descripción — visible sólo cuando isDescExp (toggle ▾ en R2) */}
             {isDescExp&&(a.intencion||a.intencionResultado)&&<div style={{fontSize:11,color:"#94a3b8",marginTop:4,lineHeight:1.4}}>{a.intencion||a.intencionResultado}</div>}
           </div>
@@ -2528,7 +2549,7 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
     if(desde&&efFech<desde)return false;
     if(hasta&&efFech>hasta)return false;}
     if(fContacto&&a.contactoId!==fContacto)return false;
-    if(fEmpresa){const c=ctById(a.contactoId);if(!c||!cEmpresas(c).some(x=>x.empresaId===fEmpresa))return false;}
+    if(fEmpresa){const c=ctById(a.contactoId);if(!(!a.contactoId&&a.empresaId===fEmpresa)&&(!c||!cEmpresas(c).some(x=>x.empresaId===fEmpresa)))return false;}
     if(fPrioridad.length&&fPrioridad.indexOf(a.prioridad)<0)return false;
     if(fRezago){const _h=hoyISO();if(!((a.estatus==="Programada"||a.estatus==="En Proceso")&&a.fecha&&a.fecha<_h))return false;}
     if(fTipos.length&&!fTipos.includes(a.tipoAccion))return false;
@@ -2539,7 +2560,7 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
     if(fStarred&&!a.starred)return false;
     if(fEnfoque&&(a.enfoque||"Contactar")!==fEnfoque)return false;
     if(fEtiqAgenda&&!(a.etiquetasAgenda||[]).includes(fEtiqAgenda))return false;
-    if(ql){const c=ctById(a.contactoId);const hay=[a.tipoAccion,a.intencion,a.intencionResultado,a.accionProceso,a.resultado,a.asunto,c&&c.nombreCompleto].filter(Boolean).join(" ").toLowerCase();if(!hay.includes(ql))return false;}
+    if(ql){const c=ctById(a.contactoId);const _eS=(!c&&a.empresaId)?((empresas.find(e=>e.id===a.empresaId)||{}).nombre):null;const hay=[a.tipoAccion,a.intencion,a.intencionResultado,a.accionProceso,a.resultado,a.asunto,c&&c.nombreCompleto,_eS,!c&&a.conQuien].filter(Boolean).join(" ").toLowerCase();if(!hay.includes(ql))return false;}
     return true;
   });
   const ordenadas=base.slice().sort((a,b)=>{
@@ -2696,7 +2717,8 @@ function Agenda({actividades,contactos,catalogos,oportunidades,empresas,openAct,
             const isSel=selMode&&sel.indexOf(a.id)>-1;
             const ctoObj=contactos.find(x=>x.id===a.contactoId);
             const empObj=esCom&&ctoObj?(empresas||[]).find(e=>e.id===(cEmpresas(ctoObj)[0]||{}).empresaId):null;
-            const principal=esCom?((nombreDisplay(ctoObj))||empObj?.nombre||"—"):(a.asunto||a.tipoAccion||"—");
+            const empSinR=(esCom&&!ctoObj&&a.empresaId)?(((empresas||[]).find(e=>e.id===a.empresaId))||{}).nombre:"";
+            const principal=esCom?(ctoObj?nombreDisplay(ctoObj):(empSinR?"🏢 "+empSinR:"—")):(a.asunto||a.tipoAccion||"—");
             const isFeatRow=featTag&&(a.etiquetasAgenda||[]).includes(featTag.nombre);
             return <div key={a.id} id={i===repHoyIdx?"ag-hoy":undefined} onClick={()=>selMode?toggleSel(a.id):(verAct?verAct(a):openAct(a,a.contactoId))} style={{display:"flex",gap:8,fontSize:11,padding:"7px 10px",borderBottom:"1px solid #14141f",cursor:"pointer",alignItems:"flex-start",background:isSel?"#16213a":"transparent",borderLeft:`3px solid ${ENF_CFC_COLOR[a.enfoque]||col}`}}>
               {selMode&&<span style={{width:14,height:14,flexShrink:0,borderRadius:"50%",border:isSel?"none":"1.5px solid #475569",background:isSel?GOLD:"transparent",color:"#0c0c16",fontSize:9,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center"}}>{isSel?"✓":""}</span>}
@@ -3270,7 +3292,7 @@ function App(){
   return <div style={S.app}>
     {view==="inicio"&&<Inicio contactos={contactos} empresas={empresas} actividades={actividades} oportunidades={oportunidades} openAct={openAct} verAct={verAct} openOpo={openOpo} setView={go} catalogos={catalogos} productos={productos}/>}
     {view==="contactos"&&<Contactos key={openContacto||"list"} initialSel={openContacto} contactos={contactos} catalogos={catalogos} setCatalogos={setCatalogos} empresas={empresas} setEmpresas={setEmpresas} setContactos={setContactos} actividades={actividades} openAct={openAct} verAct={verAct} oportunidades={oportunidades} openOpo={openOpo}/>}
-    {view==="empresas"&&<Empresas empresas={empresas} setEmpresas={setEmpresas} contactos={contactos} catalogos={catalogos} goContacto={(id)=>{setOpenContacto(id);setView("contactos");}}/>}
+    {view==="empresas"&&<Empresas empresas={empresas} setEmpresas={setEmpresas} contactos={contactos} catalogos={catalogos} actividades={actividades} verAct={verAct} openAct={openAct} goContacto={(id)=>{setOpenContacto(id);setView("contactos");}}/>}
     {view==="aliados"&&<Contactos key="aliados-list" aliadosOnly onBack={()=>go("configuracion")} contactos={contactos} catalogos={catalogos} setCatalogos={setCatalogos} empresas={empresas} setEmpresas={setEmpresas} setContactos={setContactos} actividades={actividades} openAct={openAct} verAct={verAct} oportunidades={oportunidades} openOpo={openOpo}/>}
     {view==="oportunidades"&&<Oportunidades oportunidades={oportunidades} contactos={contactos} empresas={empresas} aliados={contactos.filter(c=>c.tiposAliado&&c.tiposAliado.length>0)} catalogos={catalogos} actividades={actividades} productos={productos} openOpo={openOpo} openAct={openAct} onToggleFav={(id)=>setOportunidades(p=>p.map(o=>o.id===id?{...o,fav:!o.fav}:o))}/>}
     {view==="agenda"&&<Agenda actividades={actividades} contactos={contactos} catalogos={catalogos} oportunidades={oportunidades} empresas={empresas} openAct={openAct} verAct={verAct} onEditActs={onEditActs} onCopyActs={onCopyActs} onSinRespuesta={sinRespuesta}/>}
